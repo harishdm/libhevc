@@ -1160,6 +1160,8 @@ WORD32 ihevcd_init(codec_t *ps_codec)
 
     ps_codec->i4_header_mode = 0;
     ps_codec->i4_header_in_slice_mode = 0;
+    ps_codec->i4_num_nal_info = 0;
+    ps_codec->s_parse.i4_cur_nal_info_idx = 0;
     ps_codec->i4_sps_done = 0;
     ps_codec->i4_pps_done = 0;
     ps_codec->i4_init_done   = 1;

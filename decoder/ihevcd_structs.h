@@ -57,6 +57,21 @@ typedef struct
 }fmt_conv_t;
 
 /**
+ * Structure to hold pre-scanned NAL unit info for a picture
+ */
+typedef struct
+{
+    /** Offset of NAL unit (first byte after start code) from input buffer start */
+    WORD32 i4_nal_ofst;
+
+    /** First CTB address in slice (-1 if non-VCL or unavailable) */
+    WORD32 i4_first_ctb_in_slice;
+
+    /** Slice type (BSLICE/PSLICE/ISLICE, or -1 if non-VCL or unavailable) */
+    WORD8 i1_slice_type;
+}nal_info_t;
+
+/**
  * Bitstream structure
  */
 typedef struct
@@ -852,6 +867,11 @@ typedef struct
      * preserved till the last CB of the slice is decoded
      */
     WORD32 i4_cur_tile_idx;
+
+    /**
+     * Current index into ps_codec->as_nal_info[] being parsed
+     */
+    WORD32 i4_cur_nal_info_idx;
 
     /**
      * Pointer to current PPS
@@ -2438,6 +2458,12 @@ struct _codec_t
     WORD32  i4_share_disp_buf_cnt;
 
     WORD32 i4_threads_active;
+
+    /** Pre-scanned NAL info for current picture */
+    nal_info_t as_nal_info[MAX_SLICE_HDR_CNT];
+
+    /** Number of valid entries populated in as_nal_info */
+    WORD32 i4_num_nal_info;
 };
 
 #endif /* _IHEVCD_STRUCTS_H_ */
