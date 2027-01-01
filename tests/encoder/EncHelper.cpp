@@ -33,6 +33,8 @@ extern "C" {
 #include "ihevc_typedefs.h"
 #include "itt_video_api.h"  // Defines IV_ARCH_T and its ARCH_* values
 #include "ihevce_api.h"
+#include "ihevce_error_codes.h"
+#include "ihevce_error_checks.h"
 #include "ihevce_plugin.h"
 }
 // clang-format on
@@ -95,32 +97,93 @@ extern "C" IV_API_CALL_STATUS_T reconCallback(void* pv_recon_cb_handle,
 }
 #endif
 
+void EncHelper::copyConfigFromBuilder(const Builder& builder) {
+  mFormat = builder.mFormat;
+  mCores = builder.mCores;
+  mArch = builder.mArch;
+  mWidth = builder.mWidth;
+  mHeight = builder.mHeight;
+  mBitrate = builder.mBitrate;
+  mPeakBitrate = builder.mPeakBitrate;
+  mFrameRateNum = builder.mFrameRateNum;
+  mFrameRateDenom = builder.mFrameRateDenom;
+  mRcMode = builder.mRcMode;
+  mVbvBufSize = builder.mVbvBufSize;
+  mInitVbvFullness = builder.mInitVbvFullness;
+  mRcLookAheadPics = builder.mRcLookAheadPics;
+  mFrameQp = builder.mFrameQp;
+  mMinQp = builder.mMinQp;
+  mMaxQp = builder.mMaxQp;
+  mCuLevelRc = builder.mCuLevelRc;
+  mQualityPreset = builder.mQualityPreset;
+  mMaxClosedGop = builder.mMaxClosedGop;
+  mMinClosedGop = builder.mMinClosedGop;
+  mMaxCraOpenGop = builder.mMaxCraOpenGop;
+  mProfile = builder.mProfile;
+  mTier = builder.mTier;
+  mLevel = builder.mLevel;
+  mInputFilePath = builder.mInputFilePath;
+  mOutFilePath = builder.mOutFilePath;
+  mReconMd5FilePath = builder.mReconMd5FilePath;
+}
+
+EncHelper::ValidatedParams EncHelper::Builder::validateStaticParams() const {
+  ValidatedParams result;
+  EncHelper tmp;
+  tmp.copyConfigFromBuilder(*this);
+  if (mYuvSource && mYuvSource->isSynthetic() && tmp.mWidth == 0 &&
+      tmp.mHeight == 0) {
+    tmp.mWidth = mYuvSource->width();
+    tmp.mHeight = mYuvSource->height();
+    tmp.mFormat = mYuvSource->format();
+  }
+
+  ihevce_static_cfg_params_t params = {};
+  if (!tmp.populateStaticParams(&params)) {
+    return result;
+  }
+
+  // Mirror ihevce_init()'s pre-validation parameter setup before calling
+  // ihevce_hle_validate_static_params().
+  constexpr WORD32 kMinEncDim = 64;
+  constexpr WORD32 kMaxNumFrmInGop = 600;
+  ihevce_init_sys_api(nullptr, &params.s_sys_api);
+  params.s_src_prms.i4_orig_width = params.s_src_prms.i4_width;
+  if (params.s_src_prms.i4_width < kMinEncDim) {
+    params.s_src_prms.i4_width = kMinEncDim;
+  }
+  params.s_src_prms.i4_orig_height = params.s_src_prms.i4_height;
+  if (params.s_src_prms.i4_height < kMinEncDim) {
+    params.s_src_prms.i4_height = kMinEncDim;
+  }
+  params.s_tgt_lyr_prms.as_tgt_params[0].i4_width = params.s_src_prms.i4_width;
+  params.s_tgt_lyr_prms.as_tgt_params[0].i4_height =
+      params.s_src_prms.i4_height;
+  params.s_coding_tools_prms.i4_max_closed_gop_period = std::min<WORD32>(
+      kMaxNumFrmInGop, params.s_coding_tools_prms.i4_max_closed_gop_period);
+  params.s_coding_tools_prms.i4_max_cra_open_gop_period = std::min<WORD32>(
+      kMaxNumFrmInGop, params.s_coding_tools_prms.i4_max_cra_open_gop_period);
+  params.s_coding_tools_prms.i4_max_i_open_gop_period = std::min<WORD32>(
+      kMaxNumFrmInGop, params.s_coding_tools_prms.i4_max_i_open_gop_period);
+  if (params.s_src_prms.i4_height <=
+      (1 << params.s_config_prms.i4_max_log2_cu_size)) {
+    params.s_coding_tools_prms.i4_enable_entropy_sync = 0;
+  }
+
+  WORD32 status = ihevce_hle_validate_static_params(&params);
+  result.valid = (status == IHEVCE_SUCCESS);
+  result.errorCode = status;
+  result.tgtBitrate = params.s_tgt_lyr_prms.as_tgt_params[0].ai4_tgt_bitrate[0];
+  result.peakBitrate =
+      params.s_tgt_lyr_prms.as_tgt_params[0].ai4_peak_bitrate[0];
+  result.maxVbvBufferSize =
+      params.s_tgt_lyr_prms.as_tgt_params[0].ai4_max_vbv_buffer_size[0];
+  return result;
+}
+
 std::unique_ptr<EncHelper> EncHelper::Builder::build() {
   std::unique_ptr<EncHelper> helper(new EncHelper());
-  helper->mFormat = mFormat;
-  helper->mCores = mCores;
-  helper->mArch = mArch;
-  helper->mWidth = mWidth;
-  helper->mHeight = mHeight;
-  helper->mBitrate = mBitrate;
-  helper->mPeakBitrate = mPeakBitrate;
-  helper->mFrameRateNum = mFrameRateNum;
-  helper->mFrameRateDenom = mFrameRateDenom;
-  helper->mRcMode = mRcMode;
-  helper->mVbvBufSize = mVbvBufSize;
-  helper->mInitVbvFullness = mInitVbvFullness;
-  helper->mFrameQp = mFrameQp;
-  helper->mMinQp = mMinQp;
-  helper->mMaxQp = mMaxQp;
-  helper->mQualityPreset = mQualityPreset;
-  helper->mMaxClosedGop = mMaxClosedGop;
-  helper->mMinClosedGop = mMinClosedGop;
-  helper->mMaxCraOpenGop = mMaxCraOpenGop;
-  helper->mProfile = mProfile;
-  helper->mTier = mTier;
-  helper->mInputFilePath = mInputFilePath;
-  helper->mOutFilePath = mOutFilePath;
-  helper->mReconMd5FilePath = mReconMd5FilePath;
+  helper->copyConfigFromBuilder(*this);
 
   // Open input YUV source (either explicitly supplied or file-backed)
   if (mYuvSource) {
@@ -156,8 +219,8 @@ std::unique_ptr<EncHelper> EncHelper::Builder::build() {
   return helper;
 }
 
-bool EncHelper::initEncoder() {
-  ihevce_static_cfg_params_t params = {};
+bool EncHelper::populateStaticParams(void* pvParams) const {
+  auto& params = *static_cast<ihevce_static_cfg_params_t*>(pvParams);
 
   // Get default configuration parameters from encoder library
   if (IHEVCE_EFAIL == ihevce_set_def_params(&params)) {
@@ -200,13 +263,15 @@ bool EncHelper::initEncoder() {
   size_t peakBitrate = (mPeakBitrate > 0) ? mPeakBitrate : mBitrate;
   params.s_tgt_lyr_prms.as_tgt_params[0].ai4_tgt_bitrate[0] = mBitrate;
   params.s_tgt_lyr_prms.as_tgt_params[0].ai4_peak_bitrate[0] = peakBitrate;
-  if (mVbvBufSize > 0) {
+  if (mVbvBufSize.has_value()) {
     params.s_tgt_lyr_prms.as_tgt_params[0].ai4_max_vbv_buffer_size[0] =
-        mVbvBufSize;
+        *mVbvBufSize;
   }
-  if (mInitVbvFullness > 0) {
-    params.s_config_prms.i4_init_vbv_fullness = mInitVbvFullness;
+  if (mInitVbvFullness.has_value()) {
+    params.s_config_prms.i4_init_vbv_fullness = *mInitVbvFullness;
   }
+  params.s_lap_prms.i4_rc_look_ahead_pics =
+      static_cast<WORD32>(mRcLookAheadPics);
 
   // Set frame rate
   params.s_src_prms.i4_frm_rate_num = mFrameRateNum;
@@ -217,6 +282,9 @@ bool EncHelper::initEncoder() {
   params.s_tgt_lyr_prms.as_tgt_params[0].ai4_frame_qp[0] = mFrameQp;
   params.s_config_prms.i4_min_frame_qp = mMinQp;
   params.s_config_prms.i4_max_frame_qp = mMaxQp;
+  if (mCuLevelRc.has_value()) {
+    params.s_config_prms.i4_cu_level_rc = *mCuLevelRc ? 1 : 0;
+  }
   params.s_tgt_lyr_prms.as_tgt_params[0].i4_quality_preset =
       static_cast<IHEVCE_QUALITY_CONFIG_T>(mQualityPreset);
 
@@ -225,9 +293,13 @@ bool EncHelper::initEncoder() {
   params.s_coding_tools_prms.i4_min_closed_gop_period = mMinClosedGop;
   params.s_coding_tools_prms.i4_max_cra_open_gop_period = mMaxCraOpenGop;
 
-  // Set Profile & Tier
+  // Set Profile, Tier, and Level
   params.s_out_strm_prms.i4_codec_profile = mProfile;
   params.s_out_strm_prms.i4_codec_tier = mTier;
+  if (mLevel.has_value()) {
+    params.s_tgt_lyr_prms.as_tgt_params[0].i4_codec_level =
+        static_cast<WORD32>(*mLevel);
+  }
 
   // Configure reconstruction frame dumping if requested
   if (mReconMd5FilePath.has_value()) {
@@ -237,6 +309,14 @@ bool EncHelper::initEncoder() {
   }
   // TODO: Remove the following once recon save is verified
   params.i4_save_recon = 0;
+  return true;
+}
+
+bool EncHelper::initEncoder() {
+  ihevce_static_cfg_params_t params = {};
+  if (!populateStaticParams(&params)) {
+    return false;
+  }
 
   // Call native init
   if (ihevce_init(&params, &mCodec) != IHEVCE_EOK) {
@@ -315,6 +395,12 @@ bool EncHelper::readInputFrame() {
 }
 
 bool EncHelper::encodeHeader() {
+  FrameInfo headerInfo;
+  return encodeHeader(headerInfo);
+}
+
+bool EncHelper::encodeHeader(FrameInfo& headerInfo) {
+  headerInfo = {};
   if (!mCodec) {
     return false;
   }
@@ -324,15 +410,25 @@ bool EncHelper::encodeHeader() {
     return false;
   }
 
-  if (outHdr.i4_bytes_generated > 0) {
-    size_t bytes = static_cast<size_t>(outHdr.i4_bytes_generated);
-    if (bytes > mOutputBuf.capacity() && !mOutputBuf.allocBuffer(bytes)) {
+  headerInfo.outputPresent = (outHdr.i4_bytes_generated > 0);
+  headerInfo.outputBytes = headerInfo.outputPresent
+                               ? static_cast<size_t>(outHdr.i4_bytes_generated)
+                               : 0;
+  headerInfo.isKeyFrame = (outHdr.i4_is_key_frame != 0);
+  headerInfo.avgQp = outHdr.u4_avg_qp;
+  headerInfo.pts = outHdr.u8_pts;
+  headerInfo.dts = outHdr.i8_dts;
+
+  if (headerInfo.outputPresent) {
+    if (headerInfo.outputBytes > mOutputBuf.capacity() &&
+        !mOutputBuf.allocBuffer(headerInfo.outputBytes)) {
       return false;
     }
-    std::memcpy(mOutputBuf.data(), outHdr.pu1_output_buf, bytes);
-    mOutputBuf.setSize(bytes);
+    std::memcpy(mOutputBuf.data(), outHdr.pu1_output_buf,
+                headerInfo.outputBytes);
+    mOutputBuf.setSize(headerInfo.outputBytes);
     mOutputBuf.setOffset(0);
-    mBitsFile.write(mOutputBuf, bytes);
+    mBitsFile.write(mOutputBuf, headerInfo.outputBytes);
   }
 
   return true;
@@ -383,6 +479,7 @@ bool EncHelper::encodeFrame(FrameInfo& frameInfo, bool noInput) {
                               ? static_cast<size_t>(outPic.i4_bytes_generated)
                               : 0;
   frameInfo.isKeyFrame = (outPic.i4_is_key_frame != 0);
+  frameInfo.avgQp = outPic.u4_avg_qp;
   frameInfo.pts = outPic.u8_pts;
   frameInfo.dts = outPic.i8_dts;
 

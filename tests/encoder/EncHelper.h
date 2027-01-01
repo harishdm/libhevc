@@ -39,8 +39,17 @@ class EncHelper {
     bool outputPresent = false;
     size_t outputBytes = 0;
     bool isKeyFrame = false;
+    uint32_t avgQp = 0;
     uint64_t pts = 0;
     int64_t dts = 0;
+  };
+
+  struct ValidatedParams {
+    bool valid = false;
+    int32_t errorCode = 0;
+    int32_t tgtBitrate = 0;
+    int32_t peakBitrate = 0;
+    int32_t maxVbvBufferSize = 0;
   };
 
   class Builder {
@@ -87,8 +96,12 @@ class EncHelper {
       return *this;
     }
     Builder& setVbvParams(size_t maxVbvBufSize, size_t initVbvFullness = 0) {
-      mVbvBufSize = maxVbvBufSize;
-      mInitVbvFullness = initVbvFullness;
+      mVbvBufSize = static_cast<int32_t>(maxVbvBufSize);
+      mInitVbvFullness = static_cast<int32_t>(initVbvFullness);
+      return *this;
+    }
+    Builder& setRcLookAheadPics(size_t lookAheadPics) {
+      mRcLookAheadPics = lookAheadPics;
       return *this;
     }
     Builder& setFrameQp(size_t qp) {
@@ -98,6 +111,10 @@ class EncHelper {
     Builder& setQpRange(size_t minQp, size_t maxQp) {
       mMinQp = minQp;
       mMaxQp = maxQp;
+      return *this;
+    }
+    Builder& setCuLevelRc(bool enable) {
+      mCuLevelRc = enable;
       return *this;
     }
 
@@ -116,6 +133,10 @@ class EncHelper {
     Builder& setProfileAndTier(size_t profile, size_t tier) {
       mProfile = profile;  // Profile: Main
       mTier = tier;        // Tier: Main or High
+      return *this;
+    }
+    Builder& setLevel(size_t level) {
+      mLevel = level;
       return *this;
     }
 
@@ -139,6 +160,11 @@ class EncHelper {
       return *this;
     }
 
+    // Populates ihevce_static_cfg_params_t and invokes
+    // ihevce_hle_validate_static_params(), returning the validated/clamped
+    // bitrate and VBV parameters without initializing an encoder instance.
+    ValidatedParams validateStaticParams() const;
+
     // Validates parameters and returns an initialized EncHelper instance
     std::unique_ptr<EncHelper> build();
 
@@ -153,17 +179,20 @@ class EncHelper {
     size_t mFrameRateNum = 30;
     size_t mFrameRateDenom = 1;
     size_t mRcMode = 2;
-    size_t mVbvBufSize = 0;
-    size_t mInitVbvFullness = 0;
+    std::optional<int32_t> mVbvBufSize;
+    std::optional<int32_t> mInitVbvFullness;
+    size_t mRcLookAheadPics = 0;
     size_t mFrameQp = 32;
     size_t mMinQp = 1;
     size_t mMaxQp = 51;
+    std::optional<bool> mCuLevelRc;
     size_t mQualityPreset = 3;
     size_t mMaxClosedGop = 30;
     size_t mMinClosedGop = 1;
     size_t mMaxCraOpenGop = 30;
     size_t mProfile = 1;
     size_t mTier = 0;
+    std::optional<size_t> mLevel;
 
     std::optional<std::string> mInputFilePath;
     std::shared_ptr<libhevc::test::YuvSource> mYuvSource;
@@ -181,6 +210,7 @@ class EncHelper {
 
   // Low-level frame encoding
   bool encodeHeader();
+  bool encodeHeader(FrameInfo& headerInfo);
   bool readInputFrame();
   bool encodeFrame(bool& bytesProduced, bool noInput = false);
   bool encodeFrame(FrameInfo& frameInfo, bool noInput = false);
@@ -202,6 +232,8 @@ class EncHelper {
 
  private:
   EncHelper() = default;  // Private constructor, instantiated only via Builder
+  void copyConfigFromBuilder(const Builder& builder);
+  bool populateStaticParams(void* pvParams) const;
   bool initEncoder();
 
   void* mCodec = nullptr;  // Opaque pointer to internal ihevce_codec_t
@@ -219,17 +251,20 @@ class EncHelper {
   size_t mFrameRateNum = 30;
   size_t mFrameRateDenom = 1;
   size_t mRcMode = 2;
-  size_t mVbvBufSize = 0;
-  size_t mInitVbvFullness = 0;
+  std::optional<int32_t> mVbvBufSize;
+  std::optional<int32_t> mInitVbvFullness;
+  size_t mRcLookAheadPics = 0;
   size_t mFrameQp = 32;
   size_t mMinQp = 1;
   size_t mMaxQp = 51;
+  std::optional<bool> mCuLevelRc;
   size_t mQualityPreset = 3;
   size_t mMaxClosedGop = 30;
   size_t mMinClosedGop = 1;
   size_t mMaxCraOpenGop = 30;
   size_t mProfile = 1;
   size_t mTier = 0;
+  std::optional<size_t> mLevel;
 
   std::optional<std::string> mInputFilePath;
   std::optional<std::string> mOutFilePath;
