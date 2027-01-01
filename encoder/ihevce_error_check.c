@@ -1214,7 +1214,12 @@ WORD32 ihevce_hle_validate_static_params(ihevce_static_cfg_params_t *ps_static_c
             WORD32 i4_max_bit_rate =
                 g_as_level_data[codec_level_index]
                     .i4_max_bit_rate[ps_static_cfg_prms->s_out_strm_prms.i4_codec_tier];
+            WORD32 i4_max_cpb =
+                g_as_level_data[codec_level_index]
+                    .i4_max_cpb[ps_static_cfg_prms->s_out_strm_prms.i4_codec_tier];
             WORD32 peak_bitrate;
+            WORD32 max_cpb_bits;
+            WORD32 vbv_buf_size;
 
             if(frame_qp > MAX_HEVC_QP || frame_qp < MIN_HEVC_QP)
             {
@@ -1237,11 +1242,20 @@ WORD32 ihevce_hle_validate_static_params(ihevce_static_cfg_params_t *ps_static_c
             }
 
             peak_bitrate = tgt_bitrate << 1;
-            peak_bitrate = MIN(peak_bitrate, i4_max_bit_rate * 1000);
+            peak_bitrate = MIN(peak_bitrate, i4_max_bit_rate * CBP_VCL_FACTOR);
             ps_static_cfg_prms->s_tgt_lyr_prms.as_tgt_params[i4_resolution_id]
                 .ai4_peak_bitrate[br_ctr] = peak_bitrate;
+
+            max_cpb_bits = i4_max_cpb * CBP_VCL_FACTOR;
+            vbv_buf_size = ps_static_cfg_prms->s_tgt_lyr_prms.as_tgt_params[i4_resolution_id]
+                               .ai4_max_vbv_buffer_size[br_ctr];
+            if(vbv_buf_size <= 0)
+            {
+                vbv_buf_size = peak_bitrate;
+            }
+            vbv_buf_size = CLIP3(vbv_buf_size, MIN_VBV_BUFFER_SIZE, max_cpb_bits);
             ps_static_cfg_prms->s_tgt_lyr_prms.as_tgt_params[i4_resolution_id]
-                .ai4_max_vbv_buffer_size[br_ctr] = peak_bitrate;
+                .ai4_max_vbv_buffer_size[br_ctr] = vbv_buf_size;
         }
     }
 

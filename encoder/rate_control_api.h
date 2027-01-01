@@ -93,7 +93,8 @@ void initialise_rate_control(
     void *pv_sys_api,
     WORD32 i4_fp_bit_alloc_in_sp,
     WORD32 i4_num_frame_parallel,
-    WORD32 i4_capped_vbr_flag);
+    WORD32 i4_capped_vbr_flag,
+    UWORD32 u4_max_cpb_size);
 
 /*****************************************************************************
                          Process level API fuctions (FRAME LEVEL)

@@ -119,6 +119,9 @@
 #define I_TO_AVG_REST_GOP_BIT_MIN_2_PASS (0.5f)
 
 #define UPPER_THRESHOLD_EBF_Q4 (15)
+#ifndef MIN_VBV_BUFFER_SIZE
+#define MIN_VBV_BUFFER_SIZE 4096
+#endif
 #define STATIC_I_TO_REST_MULTIPLIER (6)
 
 /*also present in encoder herader file with same name*/

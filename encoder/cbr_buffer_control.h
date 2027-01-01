@@ -71,7 +71,8 @@ void init_cbr_buffer(
     LWORD64 i8_num_frames_to_encode,
     WORD32 i4_inter_frm_int,
     WORD32 i4_cbr_rc_pass,
-    WORD32 i4_capped_vbr_flag);
+    WORD32 i4_capped_vbr_flag,
+    UWORD32 u4_max_cpb_size);
 
 /* Check for tgt bits with in CBR buffer*/
 WORD32 cbr_buffer_constraint_check(

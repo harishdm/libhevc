@@ -1031,7 +1031,12 @@ WORD32 bit_alloc_get_intra_bits(
         ps_bit_allocation->i4_bits_per_frm;
     /*In VBR encoder buffer will be drained faster, i4_num_buf_frms should correspond to maximum number of bits that can be drained
       In CBR both peak and average must be same*/
-    i4_num_buf_frms = i4_num_buf_frms * i4_peak_drain_rate / ps_bit_allocation->i4_bits_per_frm;
+    i4_num_buf_frms = (WORD32)(
+        ((LWORD64)i4_num_buf_frms * i4_peak_drain_rate) / ps_bit_allocation->i4_bits_per_frm);
+    if(i4_num_buf_frms < (ps_bit_allocation->i4_field_pic ? 2 : 1))
+    {
+        i4_num_buf_frms = ps_bit_allocation->i4_field_pic ? 2 : 1;
+    }
 
     i4_field_pic = pic_type_get_field_pic(ps_pic_handling);
 
@@ -1072,9 +1077,9 @@ WORD32 bit_alloc_get_intra_bits(
     {
         for(i = 1; i < ps_bit_allocation->i4_num_active_pic_type; i++)
         {
-            ai4_frms_in_baw[i] =
-                (ai4_frms_in_period[i] * i4_num_buf_frms + (tot_frms_in_period >> 1)) /
-                tot_frms_in_period;
+            ai4_frms_in_baw[i] = (WORD32)(
+                ((LWORD64)ai4_frms_in_period[i] * i4_num_buf_frms + (tot_frms_in_period >> 1)) /
+                tot_frms_in_period);
             i4_num_scaled_frms += ai4_frms_in_baw[i];
             if(ps_bit_allocation->i4_field_pic)
             {
@@ -1137,10 +1142,15 @@ WORD32 bit_alloc_get_intra_bits(
     }
     else
     {
-        i4_max_buffer_based =
+        LWORD64 i8_max_buffer_based =
             ((((LWORD64)i4_buffer_size - i4_cur_buf_pos) / ps_bit_allocation->i4_bits_per_frm) +
              i4_frames_in_buf) *
-            i4_peak_drain_rate;
+            (LWORD64)i4_peak_drain_rate;
+        if(i8_max_buffer_based > 0x7FFFFFFF)
+        {
+            i8_max_buffer_based = 0x7FFFFFFF;
+        }
+        i4_max_buffer_based = (WORD32)i8_max_buffer_based;
     }
 
     /*the estimated bits for total period is clipped to buffer limits*/
@@ -1175,8 +1185,11 @@ WORD32 bit_alloc_get_intra_bits(
         }
         else
         {
-            f_percent_header_bits =
-                (float)i8_header_bits_in_previous_period / i8_total_bits_in_previous_period;
+            if(i8_total_bits_in_previous_period > 0)
+            {
+                f_percent_header_bits =
+                    (float)i8_header_bits_in_previous_period / i8_total_bits_in_previous_period;
+            }
             i4_texture_bits =
                 i4_bits_in_period - (WORD32)(f_percent_header_bits * i4_bits_in_period);
         }
@@ -1219,10 +1232,20 @@ WORD32 bit_alloc_get_intra_bits(
            (ps_bit_allocation->f_curr_i_to_sum != 1.0f))
             ai4_frms_in_baw[I_PIC]++;
 
-        i4_est_bits_for_I = (WORD32)(
-            (i4_bits_in_period * I_to_avg_rest * ai4_frms_in_baw[I_PIC]) /
-            (ai4_frms_in_baw[I_PIC] * I_to_avg_rest +
-             (i4_bit_alloc_window - ai4_frms_in_baw[I_PIC])));
+        {
+            float f_denom =
+                ai4_frms_in_baw[I_PIC] * I_to_avg_rest +
+                (i4_bit_alloc_window - ai4_frms_in_baw[I_PIC]);
+            if(f_denom > 0.0f)
+            {
+                i4_est_bits_for_I = (WORD32)(
+                    ((float)i4_bits_in_period * I_to_avg_rest * ai4_frms_in_baw[I_PIC]) / f_denom);
+            }
+            else
+            {
+                i4_est_bits_for_I = i4_bits_in_period;
+            }
+        }
 
         if(i4_call_type == 1)
             i4_est_bits_for_I =

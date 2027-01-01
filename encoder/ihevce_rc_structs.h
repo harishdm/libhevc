@@ -190,6 +190,8 @@ typedef struct
     WORD32 ai4_init_qp[MAX_PIC_TYPE];
     //0x3fffffff; /* Max VBV buffer size */
     UWORD32 u4_max_vbv_buff_size;
+    /* Level/tier maximum CPB size in bits */
+    UWORD32 u4_max_cpb_size;
     /* MAx interval between I and P frame */
     WORD32 i4_max_inter_frm_int;
     /* Whether GOP is open or closed */

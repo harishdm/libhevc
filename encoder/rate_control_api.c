@@ -258,10 +258,11 @@ void initialise_rate_control(
     void *pv_sys_rc_api,
     WORD32 i4_fp_bit_alloc_in_sp,
     WORD32 i4_num_frame_parallel,
-    WORD32 i4_capped_vbr_flag)
+    WORD32 i4_capped_vbr_flag,
+    UWORD32 u4_max_cpb_size)
 {
     WORD32 i, i4_temp;
-    UWORD32 u4_frms_in_delay_prd = (u4_frame_rate * u4_max_delay) / 1000000;
+    UWORD32 u4_frms_in_delay_prd = (UWORD32)(((ULWORD64)u4_frame_rate * u4_max_delay) / 1000000);
     UWORD32 i4_cbr_bit_alloc_period;
     float f_bit_depth_based_max_qp;
     UWORD32 u4_bit_depth_based_max_qp;
@@ -400,7 +401,8 @@ void initialise_rate_control(
                 i8_num_frames_to_encode,
                 i4_max_inter_frm_int,
                 i4_pass_num,
-                0 /*capped vbr off */);
+                0 /*capped vbr off */,
+                u4_max_cpb_size);
         }
         else if(ps_rate_control_api->e_rc_type == VBR_STREAMING)
         {
@@ -426,7 +428,8 @@ void initialise_rate_control(
                 i8_num_frames_to_encode,
                 i4_max_inter_frm_int,
                 i4_pass_num,
-                ps_rate_control_api->i4_capped_vbr_flag);
+                ps_rate_control_api->i4_capped_vbr_flag,
+                u4_max_cpb_size);
         }
 
         /* Initalise the SAD estimation module */
@@ -498,7 +501,8 @@ void initialise_rate_control(
             i8_num_frames_to_encode,
             i4_max_inter_frm_int,
             i4_pass_num,
-            0 /*capped vbr off */);
+            0 /*capped vbr off */,
+            u4_max_cpb_size);
     }
 
     /* Initialize the init_qp */
@@ -1366,6 +1370,10 @@ WORD32 get_frame_level_qp(
             (i4_buf_based_max_bits - i4_cur_est_header_bits));
 
         /*Highest priority given to min and max qp followed by buffer based min and max to prevent overconsumption in process of preventing stuffing*/
+        if(i4_buf_based_min_bits > i4_buf_based_max_bits)
+        {
+            i4_buf_based_min_bits = i4_buf_based_max_bits;
+        }
         CLIP(
             i4_est_tex_bits,
             i4_buf_based_max_bits - i4_cur_est_header_bits,
@@ -1546,7 +1554,8 @@ WORD32 get_frame_level_qp(
                    i4_max_ebf = i4_ebf + i4_buf_based_max_bits;
             WORD32 i4_inter_frame_interval =
                 pic_type_get_inter_frame_interval(ps_rate_control_api->ps_pic_handling);
-            float f_buffer_fullness = (float)i4_ebf / i4_max_ebf;
+            float f_buffer_fullness =
+                (i4_max_ebf > 0) ? ((float)i4_ebf / i4_max_ebf) : 1.0f;
             i4_clip_flag = i4_clip_flag && (ps_rate_control_api->i4_scd_in_period_2_pass == 1);
             i4_clip_flag = i4_clip_flag && (i4_ebf < (i4_max_ebf * 0.5f));
             i4_clip_flag = i4_clip_flag && (ps_rate_control_api->e_rc_type == VBR_STREAMING);
@@ -2843,8 +2852,9 @@ void change_frame_rate(
 {
     if(ps_rate_control_api->e_rc_type != CONST_QP)
     {
-        UWORD32 u4_frms_in_delay_prd =
-            ((u4_frame_rate * get_cbr_buffer_delay(ps_rate_control_api->ps_cbr_buffer)) / 1000000);
+        UWORD32 u4_frms_in_delay_prd = (UWORD32)(
+            ((ULWORD64)u4_frame_rate * get_cbr_buffer_delay(ps_rate_control_api->ps_cbr_buffer)) /
+            1000000);
         if((ps_rate_control_api->e_rc_type == VBR_STORAGE) ||
            (ps_rate_control_api->e_rc_type == VBR_STORAGE_DVD_COMP))
         {

@@ -83,8 +83,10 @@
 #include "ihevce_multi_thrd_structs.h"
 #include "ihevce_me_common_defs.h"
 #include "ihevce_had_satd.h"
+#include "ihevce_error_checks.h"
 #include "ihevce_function_selector.h"
 #include "ihevce_enc_structs.h"
+#include "ihevce_global_tables.h"
 #include "ihevce_cmn_utils_instr_set_router.h"
 #include "hme_datatype.h"
 #include "hme_interface.h"
@@ -574,11 +576,28 @@ void *ihevce_rc_mem_init(
     ps_rc_ctxt->u4_min_bit_rate = i4_avg_bitrate;
 
     /*buffer size init*/
-    u4_buf_size = (WORD32)(ps_init_prms->s_tgt_lyr_prms.as_tgt_params[i4_resolution_id]
-                               .ai4_max_vbv_buffer_size[i4_bitrate_instance_id]);
-    ps_rc_ctxt->u4_max_delay = (UWORD32)(
-        (float)u4_buf_size / i4_avg_bitrate * 1000); /*delay in milli-seconds based on buffer size*/
-    ps_rc_ctxt->u4_max_vbv_buff_size = u4_buf_size; /*buffer size should be in bits*/
+    {
+        WORD32 i4_codec_level =
+            ps_init_prms->s_tgt_lyr_prms.as_tgt_params[i4_resolution_id].i4_codec_level;
+        WORD32 i4_codec_level_idx = ihevce_get_level_index(i4_codec_level);
+        WORD32 i4_codec_tier = ps_init_prms->s_out_strm_prms.i4_codec_tier;
+        ULWORD64 u8_max_delay;
+
+        ps_rc_ctxt->u4_max_cpb_size =
+            (UWORD32)g_as_level_data[i4_codec_level_idx].i4_max_cpb[i4_codec_tier] * CBP_VCL_FACTOR;
+
+        u4_buf_size = (WORD32)(ps_init_prms->s_tgt_lyr_prms.as_tgt_params[i4_resolution_id]
+                                   .ai4_max_vbv_buffer_size[i4_bitrate_instance_id]);
+        u8_max_delay = ((ULWORD64)(UWORD32)u4_buf_size * 1000 + (ULWORD64)(i4_avg_bitrate >> 1)) /
+                       (ULWORD64)(UWORD32)i4_avg_bitrate;
+        if(u8_max_delay < 1)
+        {
+            u8_max_delay = 1;
+        }
+        ps_rc_ctxt->u4_max_delay =
+            (UWORD32)u8_max_delay; /*delay in milli-seconds based on buffer size*/
+        ps_rc_ctxt->u4_max_vbv_buff_size = u4_buf_size; /*buffer size should be in bits*/
+    }
     /*This dictates the max deviaiton allowed for file size in VBR mode. */
     ps_rc_ctxt->f_vbr_max_peak_sustain_dur =
         ((float)ps_init_prms->s_config_prms.i4_vbr_max_peak_rate_dur) / 1000;
@@ -600,6 +619,10 @@ void *ihevce_rc_mem_init(
                                .i4_frm_rate_scale_factor *
                            ps_init_prms->s_src_prms.i4_frm_rate_denom))) /
             1000);
+        if(ps_rc_ctxt->i4_initial_decoder_delay_frames < 1)
+        {
+            ps_rc_ctxt->i4_initial_decoder_delay_frames = 1;
+        }
     }
     /*Initial buffer fullness*/
     ps_rc_ctxt->i4_init_vbv_fullness = ps_init_prms->s_config_prms.i4_init_vbv_fullness;
@@ -1005,7 +1028,8 @@ void ihevce_rc_init(
         (void *)ps_sys_api,
         ps_rc_ctxt->i4_fp_bit_alloc_in_sp,
         i4_num_frame_parallel,
-        ps_rc_ctxt->i4_capped_vbr_flag);
+        ps_rc_ctxt->i4_capped_vbr_flag,
+        ps_rc_ctxt->u4_max_cpb_size);
 
     //ps_rc_ctxt->i4_init_vbv_fullness = 500000;
     rc_init_set_ebf(ps_rc_ctxt->rc_hdl, ps_rc_ctxt->i4_init_vbv_fullness);

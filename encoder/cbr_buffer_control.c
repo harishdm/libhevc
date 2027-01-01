@@ -80,6 +80,7 @@ typedef struct cbr_buffer_t
     WORD32 ai4_num_pics_in_delay_period[MAX_PIC_TYPE];
     WORD32 i4_tgt_frm_rate;
     UWORD32 u4_max_vbv_buf_size;
+    UWORD32 u4_max_cpb_size;
     WORD32 i4_peak_drain_rate_frame;
     WORD32 u4_num_frms_in_delay;
     UWORD32 u4_vbr_max_bit_deviation;
@@ -185,7 +186,8 @@ void init_cbr_buffer(
     LWORD64 i8_num_frames_to_encode,
     WORD32 i4_inter_frm_int,
     WORD32 i4_cbr_rc_pass,
-    WORD32 i4_capped_vbr_flag)
+    WORD32 i4_capped_vbr_flag,
+    UWORD32 u4_max_cpb_size)
 
 {
     WORD32 i4_bits_per_frm[MAX_NUM_DRAIN_RATES];
@@ -301,6 +303,15 @@ void init_cbr_buffer(
     ps_cbr_buffer->i4_tgt_frm_rate = i4_tgt_frm_rate;
     ps_cbr_buffer->i4_max_delay = i4_buffer_delay;
     ps_cbr_buffer->u4_max_vbv_buf_size = u4_vbv_buf_size;
+    if(u4_max_cpb_size < u4_vbv_buf_size)
+    {
+        u4_max_cpb_size = u4_vbv_buf_size;
+    }
+    if(u4_max_cpb_size < MIN_VBV_BUFFER_SIZE)
+    {
+        u4_max_cpb_size = MIN_VBV_BUFFER_SIZE;
+    }
+    ps_cbr_buffer->u4_max_cpb_size = u4_max_cpb_size;
     ps_cbr_buffer->u4_num_frms_in_delay = u4_num_frames_in_delay;
 }
 #endif /* #if NON_STEADSTATE_CODE */
@@ -347,6 +358,10 @@ WORD32 cbr_buffer_constraint_check(
     /*Min tgt bits cannot be negative*/
     if(i4_min_tgt_bits < 0)
         i4_min_tgt_bits = 0;
+
+    /* Min tgt bits cannot exceed max tgt bits (e.g. sub-frame VBV) */
+    if(i4_min_tgt_bits > i4_max_tgt_bits)
+        i4_min_tgt_bits = i4_max_tgt_bits;
 
     /* current tgt bits should be between max and min tgt bits*/
     CLIP(i4_tgt_bits, i4_max_tgt_bits, i4_min_tgt_bits);
@@ -403,17 +418,19 @@ WORD32 vbr_stream_buffer_constraint_check(
         i4_min_tgt_bits = (WORD32)(ps_cbr_buffer->i4_low_thr[0] - ps_cbr_buffer->i8_ebf_bit_alloc);
     }
 
-    /*Clip min target bit*/
-    if(i4_min_tgt_bits < 0)
-        i4_min_tgt_bits = 0;
-    if(i4_tgt_bits < i4_min_tgt_bits)
-        i4_tgt_bits = i4_min_tgt_bits;
-    pi4_min_bits[0] = i4_min_tgt_bits;
     /* Max tgt bits cannot be negative */
     if(i4_max_tgt_bits < 0)
         i4_max_tgt_bits = 0;
+    /* Clip min target bits and ensure min <= max */
+    if(i4_min_tgt_bits < 0)
+        i4_min_tgt_bits = 0;
+    if(i4_min_tgt_bits > i4_max_tgt_bits)
+        i4_min_tgt_bits = i4_max_tgt_bits;
+    if(i4_tgt_bits < i4_min_tgt_bits)
+        i4_tgt_bits = i4_min_tgt_bits;
     if(i4_tgt_bits > i4_max_tgt_bits)
         i4_tgt_bits = i4_max_tgt_bits;
+    pi4_min_bits[0] = i4_min_tgt_bits;
     pi4_max_bits[0] = i4_max_tgt_bits;
 
     return i4_tgt_bits;
@@ -647,17 +664,27 @@ void change_cbr_vbv_bit_rate(
     /* Bitrate * delay = buffer size, divide by 1000 as delay is in ms*/
     //if(i4_bit_rate[0] == i4_bit_rate[1]) /* This would mean CBR mode */
     {
-        X_PROD_Y_DIV_Z(
-            i4_bit_rate[0],
-            ps_cbr_buffer->i4_max_delay,
-            1000,
-            ps_cbr_buffer->i4_buffer_size);  //the delay term is supposed to remain constant
-        //ps_cbr_buffer->i4_is_cbr_mode = 1;
-        ps_cbr_buffer->u4_max_vbv_buf_size = ps_cbr_buffer->i4_buffer_size;
+        ULWORD64 u8_buf_size =
+            ((ULWORD64)(UWORD32)i4_bit_rate[0] * (ULWORD64)(UWORD32)ps_cbr_buffer->i4_max_delay) /
+            1000;
+        if(u8_buf_size < MIN_VBV_BUFFER_SIZE)
+        {
+            u8_buf_size = MIN_VBV_BUFFER_SIZE;
+        }
+        if(u8_buf_size > (ULWORD64)ps_cbr_buffer->u4_max_cpb_size)
+        {
+            u8_buf_size = (ULWORD64)ps_cbr_buffer->u4_max_cpb_size;
+        }
+        ps_cbr_buffer->i4_buffer_size = (WORD32)u8_buf_size;
+        ps_cbr_buffer->u4_max_vbv_buf_size = (UWORD32)u8_buf_size;
     }
-    if(ps_cbr_buffer->i4_buffer_size > (WORD32)ps_cbr_buffer->u4_max_vbv_buf_size)
+    if(ps_cbr_buffer->i4_ebf > ps_cbr_buffer->i4_buffer_size)
     {
-        ps_cbr_buffer->i4_buffer_size = ps_cbr_buffer->u4_max_vbv_buf_size;
+        ps_cbr_buffer->i4_ebf = ps_cbr_buffer->i4_buffer_size;
+    }
+    if(ps_cbr_buffer->i4_ebf_estimate > ps_cbr_buffer->i4_buffer_size)
+    {
+        ps_cbr_buffer->i4_ebf_estimate = ps_cbr_buffer->i4_buffer_size;
     }
     set_upper_lower_vbv_threshold(ps_cbr_buffer, i4_bits_per_frm[0]);
     if(ps_cbr_buffer->e_rc_type == CBR_NLDRC)
@@ -783,7 +810,7 @@ WORD32 get_cbr_buffer_size(cbr_buffer_t *ps_cbr_buffer)
 /* ******************************************************************************/
 void change_cbr_vbv_tgt_frame_rate(cbr_buffer_t *ps_cbr_buffer, WORD32 i4_tgt_frm_rate)
 {
-    WORD32 i4_i, i4_bits_per_frm[MAX_NUM_DRAIN_RATES];
+    WORD32 i4_bits_per_frm[MAX_NUM_DRAIN_RATES];
     int i;
 
     for(i = 0; i < MAX_NUM_DRAIN_RATES; i++)
@@ -810,24 +837,7 @@ void change_cbr_vbv_tgt_frame_rate(cbr_buffer_t *ps_cbr_buffer, WORD32 i4_tgt_fr
         ps_cbr_buffer->i4_buffer_size = ps_cbr_buffer->u4_max_vbv_buf_size;
     }
 
-    for(i4_i = 0; i4_i < MAX_PIC_TYPE; i4_i++)
-    {
-        /* Uppr threshold for
-           I frame = 1 * bits per frame
-           P Frame = 4 * bits per frame.
-           The threshold for I frame is only 1 * bits per frame as the threshold should
-           only account for error in estimated bits.
-           In P frame it should account for difference bets bits consumed by I(Scene change)
-           and P frame I to P complexity is assumed to be 5. */
-        WORD32 i4_index;
-        i4_index = i4_i > 0 ? 1 : 0;
-        ps_cbr_buffer->i4_upr_thr[i4_i] =
-            ps_cbr_buffer->i4_buffer_size - (ps_cbr_buffer->i4_buffer_size >> 3);
-
-        /* For both I and P frame Lower threshold is equal to drain rate.
-        Even if the encoder consumes zero bits it should have enough bits to drain*/
-        ps_cbr_buffer->i4_low_thr[i4_i] = i4_bits_per_frm[i4_index];
-    }
+    set_upper_lower_vbv_threshold(ps_cbr_buffer, i4_bits_per_frm[0]);
 
     /* Storing the input parameters for using it for change functions */
     ps_cbr_buffer->i4_tgt_frm_rate = i4_tgt_frm_rate;
@@ -842,13 +852,22 @@ void change_cbr_vbv_tgt_frame_rate(cbr_buffer_t *ps_cbr_buffer, WORD32 i4_tgt_fr
 /* ******************************************************************************/
 void change_cbr_buffer_delay(cbr_buffer_t *ps_cbr_buffer, WORD32 i4_buffer_delay)
 {
-    WORD32 i4_i;
-
     /* Bitrate * delay = buffer size, divide by 1000 as delay is in ms*/
     if(ps_cbr_buffer->i4_is_cbr_mode)
     {
-        X_PROD_Y_DIV_Z(
-            ps_cbr_buffer->ai4_bit_rate[0], i4_buffer_delay, 1000, ps_cbr_buffer->i4_buffer_size);
+        ULWORD64 u8_buf_size =
+            ((ULWORD64)(UWORD32)ps_cbr_buffer->ai4_bit_rate[0] * (ULWORD64)(UWORD32)i4_buffer_delay) /
+            1000;
+        if(u8_buf_size < MIN_VBV_BUFFER_SIZE)
+        {
+            u8_buf_size = MIN_VBV_BUFFER_SIZE;
+        }
+        if(u8_buf_size > (ULWORD64)ps_cbr_buffer->u4_max_cpb_size)
+        {
+            u8_buf_size = (ULWORD64)ps_cbr_buffer->u4_max_cpb_size;
+        }
+        ps_cbr_buffer->i4_buffer_size = (WORD32)u8_buf_size;
+        ps_cbr_buffer->u4_max_vbv_buf_size = (UWORD32)u8_buf_size;
     }
 
     if(ps_cbr_buffer->i4_buffer_size > (WORD32)ps_cbr_buffer->u4_max_vbv_buf_size)
@@ -856,18 +875,16 @@ void change_cbr_buffer_delay(cbr_buffer_t *ps_cbr_buffer, WORD32 i4_buffer_delay
         ps_cbr_buffer->i4_buffer_size = ps_cbr_buffer->u4_max_vbv_buf_size;
     }
 
-    for(i4_i = 0; i4_i < MAX_PIC_TYPE; i4_i++)
+    if(ps_cbr_buffer->i4_ebf > ps_cbr_buffer->i4_buffer_size)
     {
-        /* Uppr threshold for
-           I frame = 1 * bits per frame
-           P Frame = 4 * bits per frame.
-           The threshold for I frame is only 1 * bits per frame as the threshold should
-           only account for error in estimated bits.
-           In P frame it should account for difference bets bits consumed by I(Scene change)
-           and P frame I to P complexity is assumed to be 5. */
-        ps_cbr_buffer->i4_upr_thr[i4_i] =
-            ps_cbr_buffer->i4_buffer_size - (ps_cbr_buffer->i4_buffer_size >> 3);
+        ps_cbr_buffer->i4_ebf = ps_cbr_buffer->i4_buffer_size;
     }
+    if(ps_cbr_buffer->i4_ebf_estimate > ps_cbr_buffer->i4_buffer_size)
+    {
+        ps_cbr_buffer->i4_ebf_estimate = ps_cbr_buffer->i4_buffer_size;
+    }
+
+    set_upper_lower_vbv_threshold(ps_cbr_buffer, ps_cbr_buffer->i4_drain_bits_per_frame[0]);
 
     /* Storing the input parameters for using it for change functions */
     ps_cbr_buffer->i4_max_delay = i4_buffer_delay;
@@ -1120,6 +1137,10 @@ WORD32 get_error_bits_for_desired_buf(
 
             error_bits = (LWORD64)(desired_buf_level - ps_cbr_buffer->i8_ebf_bit_alloc);
             i8_buf_diff_bits = error_bits;
+            if(complexity_mov_buf_size <= 0)
+            {
+                return 0;
+            }
             /*For VBR its possible that i8_ebf_bit_alloc can go below 0, that the extent of giving should only be desired - cur( = 0 for cur < 0)*/
             buf_diff = (float)error_bits / complexity_mov_buf_size;
 
