@@ -565,6 +565,7 @@ IV_API_CALL_STATUS_T
             ps_curr_out->i4_bytes_generated;
         ps_ctxt->aaas_out_bufs[i4_res_id][i4_br_id][idx].i4_is_key_frame = 0;
         ps_ctxt->aaas_out_bufs[i4_res_id][i4_br_id][idx].i4_end_flag = end_flag;
+        ps_ctxt->aaas_out_bufs[i4_res_id][i4_br_id][idx].u4_avg_qp = ps_curr_out->u4_avg_qp;
 
         if((IV_IDR_FRAME == ps_curr_out->i4_encoded_frame_type) ||
            (IV_I_FRAME == ps_curr_out->i4_encoded_frame_type))
@@ -1275,6 +1276,7 @@ static IHEVCE_PLUGIN_STATUS_T
     /* default init */
     ps_out->pu1_output_buf = NULL;
     ps_out->i4_bytes_generated = 0;
+    ps_out->u4_avg_qp = 0;
 
     /* ---------------- if any output buffer is available return the buffer back ------------- */
     while(1)
@@ -1362,6 +1364,8 @@ static IHEVCE_PLUGIN_STATUS_T
                  << 32);
             ps_out->i4_end_flag =
                 ps_ctxt->aaas_out_bufs[0][0][ps_ctxt->i4_prod_out_buf_idx].i4_end_flag;
+            ps_out->u4_avg_qp =
+                ps_ctxt->aaas_out_bufs[0][0][ps_ctxt->i4_prod_out_buf_idx].u4_avg_qp;
             ps_out->i8_dts = ps_ctxt->i8_dts;
 
             /* increment the DTS */
@@ -1858,6 +1862,8 @@ IHEVCE_PLUGIN_STATUS_T ihevce_encode_header(void *pv_ihevce_hdl, ihevce_out_buf_
     if(NULL == ps_out)
         return (IHEVCE_EFAIL);
 
+    ps_out->u4_avg_qp = 0;
+
     if((0 == ps_ctxt->ps_static_cfg_prms->i4_res_id) &&
        (0 == ps_ctxt->ps_static_cfg_prms->i4_br_id))
     {
@@ -1919,6 +1925,8 @@ IHEVCE_PLUGIN_STATUS_T
 
     if(NULL == ps_out)
         return (IHEVCE_EFAIL);
+
+    ps_out->u4_avg_qp = 0;
 
     /* derive local variables */
     ps_ctxt = (plugin_ctxt_t *)pv_ihevce_hdl;

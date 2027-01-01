@@ -116,6 +116,9 @@ typedef struct
     /* Flag to check if last output buffer sent from encoder */
     WORD32 i4_end_flag;
 
+    /* Average QP of the encoded frame (0 when no coded frame is output) */
+    UWORD32 u4_avg_qp;
+
 } ihevce_out_buf_t;
 
 /*****************************************************************************/

@@ -136,6 +136,8 @@ typedef struct
 
     WORD32 i4_end_flag;
 
+    UWORD32 u4_avg_qp;
+
 } out_buf_ctxt_t;
 
 typedef struct

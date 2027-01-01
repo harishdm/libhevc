@@ -819,6 +819,29 @@ WORD32 ihevce_entropy_encode_frame(
     /* update error code and return */
     ps_curr_out->i4_process_error_code = ret;
 
+    {
+        WORD32 i4_slice_qp =
+            ps_curr_inp->s_slice_hdr.i1_slice_qp_delta + ps_curr_inp->ps_pps->i1_pic_init_qp;
+        ULWORD64 u8_total_min_cu =
+            ps_curr_inp->s_pic_level_info.i8_total_cu_based_on_size[0] +
+            (ps_curr_inp->s_pic_level_info.i8_total_cu_based_on_size[1] << 2) +
+            (ps_curr_inp->s_pic_level_info.i8_total_cu_based_on_size[2] << 4) +
+            (ps_curr_inp->s_pic_level_info.i8_total_cu_based_on_size[3] << 6);
+
+        if(ps_pps->i1_cu_qp_delta_enabled_flag && (u8_total_min_cu > 0) &&
+           (ps_curr_inp->s_pic_level_info.i8_total_qp_min_cu >= 0))
+        {
+            ps_curr_out->u4_avg_qp = (UWORD32)(
+                ((ULWORD64)ps_curr_inp->s_pic_level_info.i8_total_qp_min_cu +
+                 (u8_total_min_cu >> 1)) /
+                u8_total_min_cu);
+        }
+        else
+        {
+            ps_curr_out->u4_avg_qp = (i4_slice_qp > 0) ? (UWORD32)i4_slice_qp : 0;
+        }
+    }
+
     switch(slice_type)
     {
     case ISLICE:

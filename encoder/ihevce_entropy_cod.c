@@ -518,6 +518,7 @@ WORD32 ihevce_ent_coding_thrd(void *pv_frm_proc_thrd_ctxt)
             {
                 ps_curr_out->i4_bytes_generated = 0;
                 ps_curr_out->i4_encoded_frame_type = IV_NA_FRAME;
+                ps_curr_out->u4_avg_qp = 0;
             }
 
             ps_curr_out->i4_buf_id = out_buf_id;
@@ -813,6 +814,7 @@ WORD32 ihevce_entropy_encode_header(
         ps_curr_out->i4_process_ret_sts = IV_FAIL;
     }
     ps_curr_out->i4_encoded_frame_type = IV_NA_FRAME;
+    ps_curr_out->u4_avg_qp = 0;
 
     /* Call back to Apln. saying buffer is produced */
     ps_hle_ctxt->ihevce_output_strm_fill_done(

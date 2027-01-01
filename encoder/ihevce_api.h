@@ -1300,6 +1300,9 @@ typedef struct
     /** Array to the store the size in bytes of VCL NAL units */
     WORD32 ai4_size_vcl_nals[MAX_NUM_VCL_NALS_PER_AU];
 
+    /** Average QP of the encoded frame (0 when no coded frame is output) */
+    UWORD32 u4_avg_qp;
+
 } iv_output_data_buffs_t;
 
 /**
