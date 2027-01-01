@@ -1041,7 +1041,7 @@ WORD32 bit_alloc_get_intra_bits(
     i4_field_pic = pic_type_get_field_pic(ps_pic_handling);
 
     i4_subgop_size = pic_type_get_inter_frame_interval(ps_pic_handling);
-    if(pvq_complexity_estimate == NULL)
+    if((pvq_complexity_estimate == NULL) && (rc_type != CBR_NLDRC))
         i4_cur_buf_pos = 0;
 
     i4_lap_window = ps_bit_allocation->i4_lap_window;
@@ -1112,9 +1112,13 @@ WORD32 bit_alloc_get_intra_bits(
     }
 
     i4_safe_margin = (WORD32)(i4_buffer_size * 0.1);
-    i4_max_buffer_based = ((LWORD64)i4_buffer_size - i4_cur_buf_pos) /
-                          ps_bit_allocation->i4_bits_per_frm * i4_peak_drain_rate;
     i4_max_buffer_based_I_pic = i4_buffer_size - i4_cur_buf_pos;
+    if(i4_max_buffer_based_I_pic < 0)
+    {
+        i4_max_buffer_based_I_pic = 0;
+    }
+    i4_max_buffer_based = ((LWORD64)i4_max_buffer_based_I_pic) /
+                          ps_bit_allocation->i4_bits_per_frm * i4_peak_drain_rate;
 
     for(i = 0; i < MAX_PIC_TYPE; i++)
     {

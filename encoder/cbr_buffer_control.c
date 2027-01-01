@@ -933,7 +933,17 @@ WORD32 get_cbr_max_ebf(cbr_buffer_t *ps_cbr_buffer)
 /* ******************************************************************************/
 void set_cbr_ebf(cbr_buffer_t *ps_cbr_buffer, WORD32 i32_init_ebf)
 {
+    if(i32_init_ebf < 0)
+    {
+        i32_init_ebf = 0;
+    }
+    if(i32_init_ebf > ps_cbr_buffer->i4_buffer_size)
+    {
+        i32_init_ebf = ps_cbr_buffer->i4_buffer_size;
+    }
     ps_cbr_buffer->i4_ebf = i32_init_ebf;
+    ps_cbr_buffer->i4_ebf_estimate = i32_init_ebf;
+    ps_cbr_buffer->i8_ebf_bit_alloc = i32_init_ebf;
 }
 /* ******************************************************************************/
 /**

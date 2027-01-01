@@ -1218,8 +1218,68 @@ WORD32 get_frame_level_qp(
                     i4_bit_alloc_est_tex_bits + i4_cur_est_header_bits;
             }
 
+            /* Closed-loop EBF regulation for CBR_NLDRC (including 0-lookahead)
+             * to drain initial fullness (B0) and maintain tight steady-state
+             * fullness within VBV bounds without overshooting B. */
+            if((ps_rate_control_api->e_rc_type == CBR_NLDRC) && (i4_call_type == 1))
+            {
+                WORD32 i4_cur_ebf = get_cbr_ebf(ps_rate_control_api->ps_cbr_buffer);
+                WORD32 i4_vbv_size = get_cbr_buffer_size(ps_rate_control_api->ps_cbr_buffer);
+                WORD32 i4_drain_rate = get_buf_max_drain_rate(ps_rate_control_api->ps_cbr_buffer);
+                WORD32 i4_bitrate = ba_get_bit_rate(ps_rate_control_api->ps_bit_allocation);
+                WORD32 i4_frm_rate = ba_get_frame_rate(ps_rate_control_api->ps_bit_allocation);
+                WORD32 i4_total_bits_allocted = i4_bit_alloc_est_tex_bits + i4_cur_est_header_bits;
+                WORD32 i4_50ms_bits = (WORD32)(((LWORD64)i4_bitrate * 50) / 1000);
+                WORD32 i4_target_ebf = MIN(i4_vbv_size >> 2, i4_50ms_bits);
+                WORD32 i4_tau_frms = MAX(2, i4_frm_rate / 4000);
+                WORD32 i4_safe_peak = (WORD32)(((LWORD64)i4_vbv_size * 13) >> 4);
+
+                if(e_pic_type != I_PIC)
+                {
+                    if(i4_cur_ebf > i4_target_ebf)
+                    {
+                        WORD32 i4_reduction = (i4_cur_ebf - i4_target_ebf) / i4_tau_frms;
+                        WORD32 i4_min_alloc =
+                            (i4_cur_ebf > (WORD32)(((LWORD64)i4_vbv_size * 3) >> 2))
+                                ? (i4_drain_rate >> 2)
+                                : ((i4_drain_rate * 2) / 5);
+                        WORD32 i4_desired_tot = i4_drain_rate - i4_reduction;
+                        if(i4_desired_tot < i4_min_alloc)
+                        {
+                            i4_desired_tot = i4_min_alloc;
+                        }
+                        if(i4_total_bits_allocted > i4_desired_tot)
+                        {
+                            i4_total_bits_allocted = i4_desired_tot;
+                        }
+                    }
+                    else if(i4_cur_ebf < i4_target_ebf)
+                    {
+                        WORD32 i4_boost = (i4_target_ebf - i4_cur_ebf) / (i4_tau_frms * 2);
+                        WORD32 i4_max_boost = i4_drain_rate >> 2;
+                        WORD32 i4_desired_tot;
+                        if(i4_boost > i4_max_boost)
+                        {
+                            i4_boost = i4_max_boost;
+                        }
+                        i4_desired_tot = i4_drain_rate + i4_boost;
+                        if(i4_total_bits_allocted < i4_desired_tot)
+                        {
+                            i4_total_bits_allocted = i4_desired_tot;
+                        }
+                    }
+                }
+
+                if(((LWORD64)i4_cur_ebf + (LWORD64)i4_total_bits_allocted) >
+                   (LWORD64)i4_safe_peak)
+                {
+                    WORD32 i4_headroom = i4_safe_peak - i4_cur_ebf;
+                    i4_total_bits_allocted = (i4_headroom > 0) ? i4_headroom : 0;
+                }
+                i4_bit_alloc_est_tex_bits = i4_total_bits_allocted - i4_cur_est_header_bits;
+            }
             /* vbv buffer position based error correction to keep away encoder buffer overflow at layer 0 pictures*/
-            if(e_pic_type == I_PIC || e_pic_type == P_PIC || e_pic_type == P1_PIC)
+            else if(e_pic_type == I_PIC || e_pic_type == P_PIC || e_pic_type == P1_PIC)
             {
                 WORD32 i4_cur_ebf = get_cbr_ebf(ps_rate_control_api->ps_cbr_buffer);
                 WORD32 i4_vbv_size = get_cbr_buffer_size(ps_rate_control_api->ps_cbr_buffer);
@@ -3397,7 +3457,25 @@ WORD32 rc_get_qp_for_scd_frame(
     }
 
     /* vbv buffer position based error correction to keep away encoder buffer overflow at layer 0 pictures*/
-    if(e_pic_type == I_PIC || e_pic_type == P_PIC || e_pic_type == P1_PIC)
+    if((ps_rate_control_api->e_rc_type == CBR_NLDRC) && (e_pic_type == I_PIC))
+    {
+        WORD32 i4_cur_ebf = get_cbr_ebf(ps_rate_control_api->ps_cbr_buffer);
+        WORD32 i4_vbv_size = get_cbr_buffer_size(ps_rate_control_api->ps_cbr_buffer);
+        WORD32 i4_headroom = i4_vbv_size - i4_cur_ebf;
+        WORD32 i4_cbr_i_max;
+        if(i4_headroom < 0)
+        {
+            i4_headroom = 0;
+        }
+        /* Keep a 25% margin below remaining VBV headroom (B - b_0 = D) so
+         * offline model estimation error does not overflow Frame-0 budget. */
+        i4_cbr_i_max = (WORD32)(((LWORD64)i4_headroom * 3) >> 2);
+        if(i4_cur_est_tot_bits > i4_cbr_i_max)
+        {
+            i4_cur_est_tot_bits = i4_cbr_i_max;
+        }
+    }
+    else if(e_pic_type == I_PIC || e_pic_type == P_PIC || e_pic_type == P1_PIC)
     {
         WORD32 i4_cur_ebf = get_cbr_ebf(ps_rate_control_api->ps_cbr_buffer);
         WORD32 i4_vbv_size = get_cbr_buffer_size(ps_rate_control_api->ps_cbr_buffer);
@@ -3433,6 +3511,17 @@ WORD32 rc_get_qp_for_scd_frame(
         if((i4_cur_est_tot_bits < i4_buf_based_min_bits) && (i_to_avg_ratio > 8.0))
             i4_cur_est_tot_bits = i4_buf_based_min_bits;
     }
+    if((ps_rate_control_api->e_rc_type == CBR_NLDRC) && (e_pic_type == I_PIC))
+    {
+        WORD32 i4_cur_ebf = get_cbr_ebf(ps_rate_control_api->ps_cbr_buffer);
+        WORD32 i4_vbv_size = get_cbr_buffer_size(ps_rate_control_api->ps_cbr_buffer);
+        WORD32 i4_headroom = (i4_vbv_size > i4_cur_ebf) ? (i4_vbv_size - i4_cur_ebf) : 0;
+        WORD32 i4_cbr_i_max = (WORD32)(((LWORD64)i4_headroom * 3) >> 2);
+        if(i4_cur_est_tot_bits > i4_cbr_i_max)
+        {
+            i4_cur_est_tot_bits = i4_cbr_i_max;
+        }
+    }
     if(i4_est_I_pic_head_bits <
        0)  //indicates header bits data is not available. Assume default ratio
     {
@@ -3449,6 +3538,18 @@ WORD32 rc_get_qp_for_scd_frame(
         /*texture bits should be atleast 25% of header bits*/
         if(i4_cur_est_tot_bits < (1.25 * i4_est_I_pic_head_bits))
             i4_cur_est_tot_bits = (WORD32)(1.25 * i4_est_I_pic_head_bits);
+
+        if((ps_rate_control_api->e_rc_type == CBR_NLDRC) && (e_pic_type == I_PIC))
+        {
+            WORD32 i4_cur_ebf = get_cbr_ebf(ps_rate_control_api->ps_cbr_buffer);
+            WORD32 i4_vbv_size = get_cbr_buffer_size(ps_rate_control_api->ps_cbr_buffer);
+            WORD32 i4_headroom = (i4_vbv_size > i4_cur_ebf) ? (i4_vbv_size - i4_cur_ebf) : 0;
+            WORD32 i4_cbr_i_max = (WORD32)(((LWORD64)i4_headroom * 3) >> 2);
+            if(i4_cur_est_tot_bits > i4_cbr_i_max)
+            {
+                i4_cur_est_tot_bits = i4_cbr_i_max;
+            }
+        }
 
         ps_rate_control_api->i4_scd_I_frame_estimated_tot_bits = i4_cur_est_tot_bits;
     }
